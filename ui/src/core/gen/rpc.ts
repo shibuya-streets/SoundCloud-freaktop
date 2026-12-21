@@ -2309,6 +2309,7 @@ export type Methods = {
   "login.retry": { args: null, out: null };
   "login.start": { args: LoginStart, out: null };
   "lyrics.align": { args: LyricsUrn, out: null };
+  "ui.lyrics_local_sync": { args: LyricsUrn, out: null };
   "lyrics.check": { args: LyricsText, out: OwnCheck };
   "lyrics.close": { args: LyricsUrn, out: null };
   "lyrics.edit_text": { args: LyricsUrn, out: string };

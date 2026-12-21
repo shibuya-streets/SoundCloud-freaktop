@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { rpc, useSlice } from '../core';
 import type { LyricsEntry } from '../core/gen/rpc';
 import { useT } from '../i18n';
@@ -6,7 +6,7 @@ import { openStar } from '../star';
 import { LoaderIcon, SparklesIcon, StarIcon } from '../ui';
 import './LyricsAlignButton.css';
 
-export const LyricsAlignButton = memo(function LyricsAlignButton({
+const StarAlignButton = memo(function StarAlignButton({
   urn,
   entry,
   variant = 'bar',
@@ -63,5 +63,35 @@ export const LyricsAlignButton = memo(function LyricsAlignButton({
       )}
       <span>{queued ? t('lySyncQueued') : t('lySync')}</span>
     </button>
+  );
+});
+
+export const LyricsAlignButton = memo(function LyricsAlignButton(props: {
+  urn: string;
+  entry: LyricsEntry;
+  variant?: 'bar' | 'compact';
+}) {
+  const [state, setState] = useState('local sync');
+  const variant = props.variant ?? 'bar';
+  const run = () => {
+    setState('listening...');
+    void rpc('ui.lyrics_local_sync', { urn: props.urn })
+      .then(() => setState('local sync'))
+      .catch((e) => setState(String(e?.message ?? e)));
+  };
+  return (
+    <>
+      <StarAlignButton {...props} />
+      {props.entry.status === 'plain' && (
+        <button
+          type="button"
+          className={`ly-align-btn ly-align-btn--${variant}`}
+          disabled={state === 'listening...'}
+          onClick={run}
+        >
+          {state}
+        </button>
+      )}
+    </>
   );
 });

@@ -1,3 +1,4 @@
+mod align_core;
 mod controller;
 mod editor;
 mod editor_types;
@@ -31,6 +32,27 @@ pub struct LyricsSlices {
 }
 
 pub fn register(app: &mut Builder) -> LyricsSlices {
+    app.method("ui.lyrics_local_sync", |app: sc_app::App, args: sc_lyrics::LyricsUrn| async move {
+        let fail = |m: String| RpcError::new("local_sync", m);
+        let audio = app
+            .state::<sc_cache::Cache>()
+            .get_cache_path(&args.urn)
+            .ok_or_else(|| fail("play the track fully first".into()))?;
+        let text = app.state::<sc_lyrics::Lyrics>().edit_text(&args.urn);
+        let model = std::env::current_exe()
+            .map_err(|e| fail(e.to_string()))?
+            .with_file_name("ggml-small-q5_1.bin");
+        let lrc = tokio::task::spawn_blocking(move || {
+            align_core::align(&model, audio.as_ref(), &text)
+        })
+        .await
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(|e| fail(e.to_string()))?;
+        app.dispatch_args("lyrics.paste", sc_lyrics::LyricsPaste { urn: args.urn, text: lrc })
+            .await
+            .map(|_| ())
+            .map_err(|_| fail("saving failed".into()))
+    });
     let panel = app.slice(UI_LYRICS_PANEL_KEY, LyricsPanelView::default());
     let editor = app.slice(UI_LYRICS_EDITOR_KEY, LyricsEditorView::default());
     app.provide(LyricsPanelController::new());

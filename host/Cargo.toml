@@ -11,6 +11,8 @@ name = "scd-host-dev"
 path = "src/bin/scd-host-dev.rs"
 
 [dependencies]
+whisper-rs = { version = "0.16", features = ["vulkan"] }
+symphonia = { version = "0.5", features = ["aac", "isomp4", "mp3"] }
 sc-api.workspace = true
 sc-app.workspace = true
 sc-app-icon.workspace = true
