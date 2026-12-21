@@ -13,11 +13,13 @@ jobs:
           Invoke-WebRequest https://github.com/protocolbuffers/protobuf/releases/download/v33.1/protoc-33.1-win64.zip -OutFile protoc.zip
           Expand-Archive protoc.zip -DestinationPath "$env:RUNNER_TEMP\protoc"
           Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\protoc\bin"
-          choco install nasm vulkan-sdk -y --no-progress
+          choco install nasm -y --no-progress
           Add-Content $env:GITHUB_PATH "C:\Program Files\NASM"
-          $vk = (Get-ChildItem C:\VulkanSDK | Select-Object -Last 1).FullName
-          Add-Content $env:GITHUB_ENV "VULKAN_SDK=$vk"
-          Add-Content $env:GITHUB_PATH "$vk\Bin"
+          $v = "1.4.313.2"
+          curl.exe -fL -o vk.exe "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          Start-Process .\vk.exe -ArgumentList "--accept-licenses --default-answer --confirm-command install" -Wait
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\Bin"
       - uses: pnpm/action-setup@v4
         with:
           version: 10
