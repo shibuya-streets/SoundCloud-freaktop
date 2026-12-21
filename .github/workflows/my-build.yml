@@ -1,0 +1,43 @@
+name: my build
+on: workflow_dispatch
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CARGO_TARGET_DIR: C:\t
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/protocolbuffers/protobuf/releases/download/v33.1/protoc-33.1-win64.zip -OutFile protoc.zip
+          Expand-Archive protoc.zip -DestinationPath "$env:RUNNER_TEMP\protoc"
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\protoc\bin"
+          choco install nasm vulkan-sdk -y --no-progress
+          Add-Content $env:GITHUB_PATH "C:\Program Files\NASM"
+          $vk = (Get-ChildItem C:\VulkanSDK | Select-Object -Last 1).FullName
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=$vk"
+          Add-Content $env:GITHUB_PATH "$vk\Bin"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: interface
+        working-directory: ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: app
+        run: cargo build --release -p scd-shell-native --bin soundcloud-desktop
+      - name: model
+        shell: pwsh
+        run: |
+          mkdir out
+          copy C:\t\release\soundcloud-desktop.exe out
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin -OutFile out\ggml-small-q5_1.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-app
+          path: out
