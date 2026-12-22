@@ -44,7 +44,7 @@ pub fn register(app: &mut Builder) -> LyricsSlices {
         let text = app.state::<sc_lyrics::Lyrics>().edit_text(&args.urn);
         let model = std::env::current_exe()
             .map_err(|e| fail(e.to_string()))?
-            .with_file_name("ggml-small-q5_1.bin");
+            .with_file_name("mms_fa_mm8.onnx");
         let lrc = tokio::task::spawn_blocking(move || {
             align_core::align(&model, audio.as_ref(), &text)
         })

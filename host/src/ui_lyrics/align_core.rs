@@ -1,10 +1,15 @@
+//! Forced alignment: the words are known, we only look for when each line is sung.
 use std::fs::File;
 use std::path::Path;
+use ort::session::Session;
+use ort::value::Tensor;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::io::MediaSourceStream;
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const VOCAB: &str = "-aienoutsrmkldghybpwcvjzf'qx";
+const SIZE: usize = 28;
+const HOP: usize = 320;
 
 /// audio file -> 16 kHz mono
 fn decode(path: &Path) -> Res<Vec<f32>> {
@@ -40,149 +45,139 @@ fn clean(word: &str) -> String {
     word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).map(|c| if c == 'ё' { 'е' } else { c }).collect()
 }
 
-/// same word, allowing for a few misheard letters
-fn same(a: &str, b: &str) -> bool {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a == b {
-        return true;
-    }
-    let long = a.len().max(b.len());
-    if a.len().min(b.len()) < 3 {
-        return false;
-    }
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.iter().enumerate() {
-        let mut diag = row[0];
-        row[0] = i + 1;
-        for (j, y) in b.iter().enumerate() {
-            let next = (diag + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
-            diag = row[j + 1];
-            row[j + 1] = next;
-        }
-    }
-    row[b.len()] * 5 <= long * 2
+fn roman(c: char) -> &'static str {
+    const CYR: &str = "абвгдежзийклмнопрстуфхцчшщъыьэюяёіїєґ";
+    const LAT: [&str; 38] = ["a","b","v","g","d","e","zh","z","i","i","k","l","m","n","o","p","r","s","t","u","f","kh","ts","ch","sh","shch","","y","'","e","yu","ya","e","i","i","e","g",""];
+    CYR.chars().position(|x| x == c).map_or("", |i| LAT[i])
 }
 
-/// match heard words to the known lyrics, return timed LRC
-fn to_lrc(text: &str, heard: &[(String, f64)]) -> Res<String> {
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !(l.contains('[') && l.contains(']'))).collect();
-    let words: Vec<(usize, String)> = lines
-        .iter()
-        .enumerate()
-        .flat_map(|(i, l)| l.split_whitespace().map(move |w| (i, clean(w))))
-        .filter(|(_, w)| !w.is_empty())
-        .collect();
-    let (n, m) = (words.len(), heard.len());
-    let mut best = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            best[i][j] = if same(&words[i].1, &heard[j].0) {
-                best[i + 1][j + 1] + words[i].1.chars().count().pow(2) as u32
-            } else {
-                best[i + 1][j].max(best[i][j + 1])
-            };
-        }
-    }
-    // per line: (start, time of last heard word)
-    let mut times: Vec<Option<(f64, f64)>> = vec![None; lines.len()];
-    let (mut i, mut j, mut prev) = (0, 0, 0.0f64);
-    let mut hits = vec![0usize; lines.len()];
-    while i < n && j < m {
-        if same(&words[i].1, &heard[j].0)
-            && best[i][j] == best[i + 1][j + 1] + words[i].1.chars().count().pow(2) as u32
-        {
-            let (line, t) = (words[i].0, heard[j].1);
-            let before = words[..i].iter().rev().take_while(|w| w.0 == line).count();
-            let start = (t - before as f64 * 0.3).max(prev).min(t);
-            hits[line] += words[i].1.chars().count();
-            times[line].get_or_insert((start, t)).1 = t;
-            prev = t + 0.2;
-            i += 1;
-            j += 1;
-        } else if best[i + 1][j] >= best[i][j + 1] {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    for (k, time) in times.iter_mut().enumerate() {
-        let total: usize = words.iter().filter(|w| w.0 == k).map(|w| w.1.chars().count()).sum();
-        if hits[k] * 3 < total {
-            *time = None;
-        }
-    }
-    let found = times.iter().flatten().count();
-    if found * 7 < lines.len() || found == 0 {
-        return Err(format!("could not recognise enough ({found} of {} lines)", lines.len()).into());
-    }
-    // a line nobody heard waits until the previous one is over
+/// one line of lyrics -> token ids of the model
+fn tokens(line: &str) -> Vec<usize> {
+    let cyrillic = line.chars().any(|c| ('а'..='я').contains(&c));
+    let digits: [&str; 10] = if cyrillic {
+        ["nol","odin","dva","tri","chetyre","pyat","shest","sem","vosem","devyat"]
+    } else {
+        ["zero","one","two","three","four","five","six","seven","eight","nine"]
+    };
     let mut out = String::new();
-    let (mut last, mut end) = (0.0f64, 0.0f64);
-    for (k, line) in lines.iter().enumerate() {
-        let t = match times[k] {
-            Some((start, heard_end)) => {
-                end = heard_end;
-                start
+    for c in line.chars().flat_map(char::to_lowercase) {
+        if let Some(d) = c.to_digit(10) {
+            out += digits[d as usize];
+        } else if c.is_ascii_alphabetic() || c == '\'' {
+            out.push(c);
+        } else {
+            out += roman(c);
+        }
+    }
+    out.chars().filter_map(|c| VOCAB.find(c)).filter(|&i| i > 0).collect()
+}
+
+/// CTC Viterbi: returns the first frame of every token
+fn viterbi(lp: &[f32], want: &[usize], breaks: &[bool]) -> Res<Vec<usize>> {
+    let (frames, states) = (lp.len() / SIZE, want.len() * 2 + 1);
+    if want.is_empty() || frames < want.len() * 2 {
+        return Err("lyrics do not fit this audio".into());
+    }
+    let mut score = vec![f32::NEG_INFINITY; states];
+    let mut back = vec![0u8; frames * states];
+    for t in 0..frames {
+        let row = &lp[t * SIZE..(t + 1) * SIZE];
+        // between lines, unlisted singing and ad-libs are cheap to skip
+        let any = row[1..].iter().copied().fold(f32::NEG_INFINITY, f32::max) - 2.0;
+        let mut next = vec![f32::NEG_INFINITY; states];
+        for s in 0..states {
+            let (mut best, mut step) = if t == 0 {
+                (if s < 2 { 0.0 } else { f32::NEG_INFINITY }, 0)
+            } else {
+                (score[s], 0)
+            };
+            if t > 0 && s >= 1 && score[s - 1] > best {
+                (best, step) = (score[s - 1], 1);
             }
-            None => {
-                let from = last.max(end) + 0.3;
-                let next = times[k..].iter().enumerate().find_map(|(d, t)| t.map(|t| (d, t.0)));
-                match next {
-                    Some((d, next)) => {
-                        let count = |l: &&str| l.split_whitespace().count();
-                        let sung: usize = lines[k..k + d].iter().map(count).sum();
-                        let late = next - sung as f64 * 0.4;
-                        late.max(from).min(next - (next - from).max(0.0) / (d as f64 + 1.0) * 0.5).max(last)
-                    }
-                    None => from + 1.5,
-                }
+            if t > 0 && s >= 2 && s % 2 == 1 && want[s / 2] != want[s / 2 - 1] && score[s - 2] > best {
+                (best, step) = (score[s - 2], 2);
             }
-        };
-        last = t;
-        let cs = (t * 100.0) as u64;
-        out += &format!("[{:02}:{:02}.{:02}]{line}\n", cs / 6000, cs / 100 % 60, cs % 100);
+            let emit = if s % 2 == 1 {
+                row[want[s / 2]]
+            } else if breaks[s / 2] {
+                row[0].max(any)
+            } else {
+                row[0]
+            };
+            next[s] = best + emit;
+            back[t * states + s] = step;
+        }
+        score = next;
+    }
+    let mut s = if score[states - 1] > score[states - 2] { states - 1 } else { states - 2 };
+    let mut first = vec![0; want.len()];
+    for t in (0..frames).rev() {
+        if s % 2 == 1 {
+            first[s / 2] = t;
+        }
+        s -= back[t * states + s] as usize;
+    }
+    Ok(first)
+}
+
+/// run the model over the song in 30 s windows with 2 s of context per side
+fn emissions(model: &Path, pcm: &[f32]) -> Res<Vec<f32>> {
+    let mut session = Session::builder()?.commit_from_file(model)?;
+    let (core, side) = (26 * 16000, 2 * 16000);
+    let mut out = Vec::new();
+    for start in (0..pcm.len()).step_by(core) {
+        let from = start.saturating_sub(side);
+        let to = (start + core + side).min(pcm.len());
+        let mut part = pcm[from..to].to_vec();
+        part.resize(part.len().max(16000), 0.0);
+        let input = Tensor::from_array(([1usize, part.len()], part))?;
+        let result = session.run(ort::inputs![input])?;
+        let (_, data) = result[0].try_extract_tensor::<f32>()?;
+        let available = data.len() / SIZE;
+        for f in (start - from) / HOP..(start - from + core.min(pcm.len() - start)) / HOP {
+            let f = f.min(available.saturating_sub(1));
+            out.extend_from_slice(&data[f * SIZE..(f + 1) * SIZE]);
+        }
     }
     Ok(out)
 }
 
+fn to_lrc(text: &str, lp: &[f32]) -> Res<String> {
+    let (mut lines, mut want, mut breaks) = (Vec::new(), Vec::new(), vec![true]);
+    for line in text.lines().map(str::trim).filter(|l| !(l.contains('[') && l.contains(']'))) {
+        let ids = tokens(line);
+        if ids.is_empty() {
+            continue;
+        }
+        lines.push((want.len(), line));
+        breaks.extend((1..=ids.len()).map(|i| i == ids.len()));
+        want.extend(ids);
+    }
+    let first = viterbi(lp, &want, &breaks)?;
+    Ok(lines
+        .iter()
+        .map(|&(at, line)| {
+            let cs = first[at] * 2;
+            format!("[{:02}:{:02}.{:02}]{line}\n", cs / 6000, cs / 100 % 60, cs % 100)
+        })
+        .collect())
+}
+
 pub fn align(model: &Path, audio: &Path, text: &str) -> Res<String> {
     let pcm = decode(audio)?;
-    let ctx = WhisperContext::new_with_params(
-        model.to_str().ok_or("bad model path")?,
-        WhisperContextParameters::default(),
-    )?;
-    let cyr = |c: char| ('\u{400}'..='\u{4ff}').contains(&c);
-    let ukrainian = text.chars().any(|c| "іїєґ".contains(c));
-    let mut passes = Vec::new();
-    if text.chars().any(cyr) {
-        passes.push((if ukrainian { "uk" } else { "ru" }, true));
+    to_lrc(text, &emissions(model, &pcm)?)
+}
+
+#[cfg(test)]
+#[test]
+fn finds_lines() {
+    let mut lp = vec![-9.0f32; 600 * SIZE];
+    for t in 0..600 {
+        lp[t * SIZE] = -0.1;
     }
-    if text.chars().any(|c| c.is_ascii_alphabetic()) {
-        passes.push(("en", false));
+    for (frame, c) in [(100, 'd'), (101, 'a'), (400, 'n'), (401, 'e'), (402, 't')] {
+        lp[frame * SIZE] = -9.0;
+        lp[frame * SIZE + VOCAB.find(c).unwrap()] = -0.1;
     }
-    if passes.len() < 2 && !text.chars().any(cyr) {
-        passes = vec![("auto", false)];
-    }
-    let both = passes.len() > 1;
-    let mut heard: Vec<(String, f64)> = Vec::new();
-    for (language, russian) in passes {
-        let mut state = ctx.create_state()?;
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some(language));
-        params.set_no_context(true);
-        params.set_token_timestamps(true);
-        params.set_split_on_word(true);
-        params.set_max_len(1);
-        state.full(params, &pcm)?;
-        heard.extend(state.as_iter().filter_map(|s| {
-            let word = clean(&s.to_str_lossy().ok()?);
-            let at = s.start_timestamp();
-            let keep = !word.is_empty() && (!both || word.chars().any(cyr) == russian);
-            keep.then(|| (word, at as f64 / 100.0))
-        }));
-    }
-    heard.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let log: String = heard.iter().map(|(w, t)| format!("{t:.2} {w}\n")).collect();
-    let _ = std::fs::write(model.with_file_name("heard.txt"), log);
-    to_lrc(text, &heard)
+    assert_eq!(to_lrc("[Verse]\nда\nнет", &lp).unwrap(), "[00:02.00]да\n[00:08.00]нет\n");
 }
