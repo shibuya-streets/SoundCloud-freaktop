@@ -2,10 +2,7 @@ use std::fs::File;
 use std::path::Path;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::io::MediaSourceStream;
-use whisper_rs::{
-    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
-    WhisperContextParameters,
-};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -150,12 +147,10 @@ fn to_lrc(text: &str, heard: &[(String, f64)]) -> Res<String> {
 
 pub fn align(model: &Path, audio: &Path, text: &str) -> Res<String> {
     let pcm = decode(audio)?;
-    let mut setup = WhisperContextParameters::default();
-    setup.flash_attn(false).dtw_parameters(DtwParameters {
-        mode: DtwMode::ModelPreset { model_preset: DtwModelPreset::Small },
-        ..Default::default()
-    });
-    let ctx = WhisperContext::new_with_params(model.to_str().ok_or("bad model path")?, setup)?;
+    let ctx = WhisperContext::new_with_params(
+        model.to_str().ok_or("bad model path")?,
+        WhisperContextParameters::default(),
+    )?;
     let cyr = |c: char| ('\u{400}'..='\u{4ff}').contains(&c);
     let ukrainian = text.chars().any(|c| "іїєґ".contains(c));
     let mut passes = Vec::new();
@@ -172,7 +167,7 @@ pub fn align(model: &Path, audio: &Path, text: &str) -> Res<String> {
     let mut heard: Vec<(String, f64)> = Vec::new();
     for (language, russian) in passes {
         let mut state = ctx.create_state()?;
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 });
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(language));
         params.set_no_context(true);
         params.set_token_timestamps(true);
@@ -181,8 +176,7 @@ pub fn align(model: &Path, audio: &Path, text: &str) -> Res<String> {
         state.full(params, &pcm)?;
         heard.extend(state.as_iter().filter_map(|s| {
             let word = clean(&s.to_str_lossy().ok()?);
-            let dtw = s.get_token(0).map_or(-1, |t| t.token_data().t_dtw);
-            let at = if dtw >= 0 { dtw } else { s.start_timestamp() };
+            let at = s.start_timestamp();
             let keep = !word.is_empty() && (!both || word.chars().any(cyr) == russian);
             keep.then(|| (word, at as f64 / 100.0))
         }));
