@@ -122,6 +122,12 @@ fn viterbi(lp: &[f32], want: &[usize], breaks: &[bool]) -> Res<Vec<usize>> {
 
 /// run the model over the song in 30 s windows with 2 s of context per side
 fn emissions(model: &Path, pcm: &[f32]) -> Res<Vec<f32>> {
+    // our own runtime from the dll, the app already has another one linked in
+    let runtime = model.with_file_name("onnxruntime.dll");
+    if !runtime.exists() {
+        return Err("onnxruntime.dll is missing next to the app".into());
+    }
+    ort::init_from(runtime.to_string_lossy()).commit()?;
     let mut session = Session::builder()?.commit_from_file(model)?;
     let (core, side) = (26 * 16000, 2 * 16000);
     let mut out = Vec::new();
