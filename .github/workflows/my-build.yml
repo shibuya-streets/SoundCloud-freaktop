@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir out
           copy C:\t\release\soundcloud-desktop.exe out
-          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin -OutFile out\ggml-small-q5_1.bin
+          Invoke-WebRequest https://huggingface.co/Vivek2259/mms-fa-mm8/resolve/main/mms_fa_mm8.onnx -OutFile out\mms_fa_mm8.onnx
       - uses: actions/upload-artifact@v4
         with:
           name: my-app
