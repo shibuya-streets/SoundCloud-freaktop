@@ -34,10 +34,13 @@ pub struct LyricsSlices {
 pub fn register(app: &mut Builder) -> LyricsSlices {
     app.method("ui.lyrics_local_sync", |app: sc_app::App, args: sc_lyrics::LyricsUrn| async move {
         let fail = |m: String| RpcError::new("local_sync", m);
+        // downloads the whole track first if it is not on disk yet
         let audio = app
             .state::<sc_cache::Cache>()
-            .get_cache_path(&args.urn)
-            .ok_or_else(|| fail("play the track fully first".into()))?;
+            .ensure(&args.urn, &Default::default(), sc_cache::Priority::Playback)
+            .await
+            .map_err(fail)?
+            .path;
         let text = app.state::<sc_lyrics::Lyrics>().edit_text(&args.urn);
         let model = std::env::current_exe()
             .map_err(|e| fail(e.to_string()))?

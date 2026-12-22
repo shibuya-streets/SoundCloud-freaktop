@@ -2,7 +2,10 @@ use std::fs::File;
 use std::path::Path;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::io::MediaSourceStream;
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{
+    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
+    WhisperContextParameters,
+};
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -29,12 +32,38 @@ fn decode(path: &Path) -> Res<Vec<f32>> {
     }
     let step = rate as f64 / 16000.0;
     Ok((0..(mono.len() as f64 / step) as usize)
-        .map(|i| mono[(i as f64 * step) as usize])
+        .map(|i| {
+            let part = &mono[(i as f64 * step) as usize..(((i + 1) as f64 * step) as usize).min(mono.len())];
+            part.iter().sum::<f32>() / part.len().max(1) as f32
+        })
         .collect())
 }
 
 fn clean(word: &str) -> String {
     word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// same word, allowing for a few misheard letters
+fn same(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a == b {
+        return true;
+    }
+    let long = a.len().max(b.len());
+    if a.len().min(b.len()) < 3 {
+        return false;
+    }
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let next = (diag + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
+            diag = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()] * 5 <= long * 2
 }
 
 /// match heard words to the known lyrics, return timed LRC
@@ -50,18 +79,23 @@ fn to_lrc(text: &str, heard: &[(String, f64)]) -> Res<String> {
     let mut best = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            best[i][j] = if words[i].1 == heard[j].0 {
+            best[i][j] = if same(&words[i].1, &heard[j].0) {
                 best[i + 1][j + 1] + 1
             } else {
                 best[i + 1][j].max(best[i][j + 1])
             };
         }
     }
-    let mut times: Vec<Option<f64>> = vec![None; lines.len()];
-    let (mut i, mut j) = (0, 0);
+    // per line: (start, time of last heard word)
+    let mut times: Vec<Option<(f64, f64)>> = vec![None; lines.len()];
+    let (mut i, mut j, mut prev) = (0, 0, 0.0f64);
     while i < n && j < m {
-        if words[i].1 == heard[j].0 {
-            times[words[i].0].get_or_insert(heard[j].1);
+        if same(&words[i].1, &heard[j].0) {
+            let (line, t) = (words[i].0, heard[j].1);
+            let before = words[..i].iter().rev().take_while(|w| w.0 == line).count();
+            let start = (t - before as f64 * 0.3).max(prev).min(t);
+            times[line].get_or_insert((start, t)).1 = t;
+            prev = t + 0.2;
             i += 1;
             j += 1;
         } else if best[i + 1][j] >= best[i][j + 1] {
@@ -71,19 +105,27 @@ fn to_lrc(text: &str, heard: &[(String, f64)]) -> Res<String> {
         }
     }
     let found = times.iter().flatten().count();
-    if found * 3 < lines.len() || found == 0 {
-        return Err("could not recognise enough of the song".into());
+    if found * 5 < lines.len() || found == 0 {
+        return Err(format!("could not recognise enough ({found} of {} lines)", lines.len()).into());
     }
-    // unmatched lines are spread between their matched neighbours
+    // a line nobody heard waits until the previous one is over
     let mut out = String::new();
-    let mut last = 0.0;
+    let (mut last, mut end) = (0.0f64, 0.0f64);
     for (k, line) in lines.iter().enumerate() {
-        let t = times[k].unwrap_or_else(|| {
-            match times[k..].iter().enumerate().find_map(|(d, t)| t.map(|t| (d, t))) {
-                Some((d, next)) => last + (next - last) / (d as f64 + 1.0),
-                None => last + 3.0,
+        let t = match times[k] {
+            Some((start, heard_end)) => {
+                end = heard_end;
+                start
             }
-        });
+            None => {
+                let from = last.max(end) + 0.3;
+                let next = times[k..].iter().enumerate().find_map(|(d, t)| t.map(|t| (d, t.0)));
+                match next {
+                    Some((d, next)) => from + (next - from).max(0.0) / (d as f64 + 1.0),
+                    None => from + 2.0,
+                }
+            }
+        };
         last = t;
         let cs = (t * 100.0) as u64;
         out += &format!("[{:02}:{:02}.{:02}]{line}\n", cs / 6000, cs / 100 % 60, cs % 100);
@@ -93,13 +135,23 @@ fn to_lrc(text: &str, heard: &[(String, f64)]) -> Res<String> {
 
 pub fn align(model: &Path, audio: &Path, text: &str) -> Res<String> {
     let pcm = decode(audio)?;
-    let ctx = WhisperContext::new_with_params(
-        model.to_str().ok_or("bad model path")?,
-        WhisperContextParameters::default(),
-    )?;
+    let mut setup = WhisperContextParameters::default();
+    setup.flash_attn(false).dtw_parameters(DtwParameters {
+        mode: DtwMode::ModelPreset { model_preset: DtwModelPreset::Small },
+        ..Default::default()
+    });
+    let ctx = WhisperContext::new_with_params(model.to_str().ok_or("bad model path")?, setup)?;
     let mut state = ctx.create_state()?;
-    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_language(Some("auto"));
+    let mut params = FullParams::new(SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 });
+    let cyrillic = text.chars().filter(|c| ('а'..='я').contains(c)).count();
+    let latin = text.chars().filter(char::is_ascii_alphabetic).count();
+    let ukrainian = text.chars().any(|c| "іїєґ".contains(c));
+    params.set_language(Some(match () {
+        _ if cyrillic > latin && ukrainian => "uk",
+        _ if cyrillic > latin => "ru",
+        _ => "auto",
+    }));
+    params.set_no_context(true);
     params.set_token_timestamps(true);
     params.set_split_on_word(true);
     params.set_max_len(1);
@@ -108,7 +160,9 @@ pub fn align(model: &Path, audio: &Path, text: &str) -> Res<String> {
         .as_iter()
         .filter_map(|s| {
             let word = clean(&s.to_str_lossy().ok()?);
-            (!word.is_empty()).then(|| (word, s.start_timestamp() as f64 / 100.0))
+            let dtw = s.get_token(0).map_or(-1, |t| t.token_data().t_dtw);
+            let at = if dtw >= 0 { dtw } else { s.start_timestamp() };
+            (!word.is_empty()).then(|| (word, at as f64 / 100.0))
         })
         .collect();
     to_lrc(text, &heard)
