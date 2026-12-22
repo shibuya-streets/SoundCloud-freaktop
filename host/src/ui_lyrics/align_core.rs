@@ -148,6 +148,13 @@ fn emissions(model: &Path, pcm: &[f32]) -> Res<Vec<f32>> {
     Ok(out)
 }
 
+/// skip opening letters stranded over 0.8 s away from the rest of the line
+fn onset(frames: &[usize]) -> usize {
+    let head = &frames[..frames.len().min(5)];
+    let gap = head.windows(2).rposition(|w| w[1] - w[0] > 40);
+    head[gap.map_or(0, |i| i + 1)]
+}
+
 fn to_lrc(text: &str, lp: &[f32]) -> Res<String> {
     let (mut lines, mut want, mut breaks) = (Vec::new(), Vec::new(), vec![true]);
     for line in text.lines().map(str::trim).filter(|l| !(l.contains('[') && l.contains(']'))) {
@@ -155,15 +162,15 @@ fn to_lrc(text: &str, lp: &[f32]) -> Res<String> {
         if ids.is_empty() {
             continue;
         }
-        lines.push((want.len(), line));
+        lines.push((want.len(), ids.len(), line));
         breaks.extend((1..=ids.len()).map(|i| i == ids.len()));
         want.extend(ids);
     }
     let first = viterbi(lp, &want, &breaks)?;
     Ok(lines
         .iter()
-        .map(|&(at, line)| {
-            let cs = first[at] * 2;
+        .map(|&(at, len, line)| {
+            let cs = onset(&first[at..at + len]) * 2;
             format!("[{:02}:{:02}.{:02}]{line}\n", cs / 6000, cs / 100 % 60, cs % 100)
         })
         .collect())
@@ -186,4 +193,11 @@ fn finds_lines() {
         lp[frame * SIZE + VOCAB.find(c).unwrap()] = -0.1;
     }
     assert_eq!(to_lrc("[Verse]\nда\nнет", &lp).unwrap(), "[00:02.00]да\n[00:08.00]нет\n");
+}
+
+#[cfg(test)]
+#[test]
+fn ignores_stranded_letter() {
+    assert_eq!(onset(&[10, 500, 503, 506, 509, 512]), 500);
+    assert_eq!(onset(&[100, 104, 109, 115, 120]), 100);
 }
