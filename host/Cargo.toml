@@ -11,7 +11,7 @@ name = "scd-host-dev"
 path = "src/bin/scd-host-dev.rs"
 
 [dependencies]
-ort = "=2.0.0-rc.10"
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic"] }
 symphonia = { version = "0.5", features = ["aac", "isomp4", "mp3"] }
 sc-api.workspace = true
 sc-app.workspace = true
