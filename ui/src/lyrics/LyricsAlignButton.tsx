@@ -71,12 +71,12 @@ export const LyricsAlignButton = memo(function LyricsAlignButton(props: {
   entry: LyricsEntry;
   variant?: 'bar' | 'compact';
 }) {
-  const [state, setState] = useState('local sync');
+  const [state, setState] = useState('local sync v3');
   const variant = props.variant ?? 'bar';
   const run = () => {
     setState('listening...');
     void rpc('ui.lyrics_local_sync', { urn: props.urn })
-      .then(() => setState('local sync'))
+      .then(() => setState('local sync v3'))
       .catch((e) => setState(String(e?.message ?? e)));
   };
   return (
