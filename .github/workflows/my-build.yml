@@ -15,11 +15,6 @@ jobs:
           Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\protoc\bin"
           choco install nasm -y --no-progress
           Add-Content $env:GITHUB_PATH "C:\Program Files\NASM"
-          $v = "1.4.313.2"
-          curl.exe -fL -o vk.exe "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
-          Start-Process .\vk.exe -ArgumentList "--accept-licenses --default-answer --confirm-command install" -Wait
-          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
-          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\Bin"
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -33,12 +28,15 @@ jobs:
           pnpm build
       - name: app
         run: cargo build --release -p scd-shell-native --bin soundcloud-desktop
-      - name: model
+      - name: model and runtime
         shell: pwsh
         run: |
           mkdir out
           copy C:\t\release\soundcloud-desktop.exe out
           Invoke-WebRequest https://huggingface.co/Vivek2259/mms-fa-mm8/resolve/main/mms_fa_mm8.onnx -OutFile out\mms_fa_mm8.onnx
+          Invoke-WebRequest https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip -OutFile ort.zip
+          Expand-Archive ort.zip -DestinationPath ort
+          copy ort\onnxruntime-win-x64-1.22.0\lib\onnxruntime.dll out
       - uses: actions/upload-artifact@v4
         with:
           name: my-app
