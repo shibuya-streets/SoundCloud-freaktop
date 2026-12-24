@@ -26,6 +26,18 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+      - name: keep local lyrics
+        shell: pwsh
+        run: |
+          cargo fetch
+          $files = Get-ChildItem "$HOME\.cargo\git\checkouts\soundcloud-core-*\*\crates\sc-lyrics\src\own_sync.rs"
+          if (-not $files) { throw "lyrics file not found" }
+          $p = '(?s)lyrics\.0\.own\.update\(\|doc\| doc\.drop_entry\(entry\)\);\s*lyrics\.0\.notice\.emit\(&LyricsNotice::SaveRefused.*?lyrics\.invalidate\(&entry\.urn\);'
+          foreach ($f in $files) {
+            $s = Get-Content $f -Raw
+            if ($s -notmatch $p) { throw "code to patch not found" }
+            Set-Content $f ($s -replace $p, '')
+          }
       - name: app
         run: cargo build --release -p scd-shell-native --bin soundcloud-desktop
       - name: model and runtime
