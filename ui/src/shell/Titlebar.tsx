@@ -30,7 +30,7 @@ import { GlobalSearch } from './GlobalSearch';
 import { useSidebarCollapsed } from './SidebarChrome';
 import './Titlebar.css';
 
-function shouldDrag(target: EventTarget | null): boolean {
+export function shouldDrag(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return true;
   return !target.closest('button, input, a, [data-ui="search"], [role="button"]');
 }

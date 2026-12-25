@@ -1,4 +1,6 @@
 import { memo } from 'react';
+import { rpc } from '../core';
+import { shouldDrag } from '../shell/Titlebar';
 import type { LyricsPanelTab } from '../core/gen/rpc';
 import { useT } from '../i18n';
 import { CloseIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from '../ui';
@@ -27,7 +29,14 @@ export const LyricsHeader = memo(function LyricsHeader({
   const t = useT();
 
   return (
-    <header className="ly-head">
+    <header
+      className="ly-head"
+      onMouseDown={(event) => {
+        if (event.button === 0 && event.detail === 1 && shouldDrag(event.target)) {
+          void rpc('window.start_drag').catch(() => {});
+        }
+      }}
+    >
       <div className="ly-head__tabs" role="tablist" aria-label={t('lyrics')}>
         <button
           type="button"

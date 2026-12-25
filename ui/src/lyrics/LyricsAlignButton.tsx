@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { rpc, useSlice } from '../core';
 import type { LyricsEntry } from '../core/gen/rpc';
 import { useT } from '../i18n';
@@ -66,6 +66,8 @@ const StarAlignButton = memo(function StarAlignButton({
   );
 });
 
+const autoTried = new Set<string>();
+
 export const LyricsAlignButton = memo(function LyricsAlignButton(props: {
   urn: string;
   entry: LyricsEntry;
@@ -79,6 +81,14 @@ export const LyricsAlignButton = memo(function LyricsAlignButton(props: {
       .then(() => setState('local sync v5'))
       .catch((e) => setState(String(e?.message ?? e)));
   };
+  const plain = props.entry.status === 'plain';
+  useEffect(() => {
+    if (!plain || localStorage.getItem('autoLocalSync') !== '1' || autoTried.has(props.urn)) return;
+    autoTried.add(props.urn);
+    void rpc('ui.lyrics_pc_busy')
+      .then((busy) => (busy ? autoTried.delete(props.urn) : run()))
+      .catch(() => {});
+  }, [plain, props.urn]);
   return (
     <>
       <StarAlignButton {...props} />

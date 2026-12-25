@@ -1,4 +1,5 @@
 mod align_core;
+mod busy;
 mod controller;
 mod editor;
 mod editor_types;
@@ -32,6 +33,9 @@ pub struct LyricsSlices {
 }
 
 pub fn register(app: &mut Builder) -> LyricsSlices {
+    app.method("ui.lyrics_pc_busy", |_: sc_app::App, _: ()| async move {
+        Ok::<bool, RpcError>(tokio::task::spawn_blocking(busy::busy).await.unwrap_or(true))
+    });
     app.method("ui.lyrics_local_sync", |app: sc_app::App, args: sc_lyrics::LyricsUrn| async move {
         let fail = |m: String| RpcError::new("local_sync", m);
         // downloads the whole track first if it is not on disk yet

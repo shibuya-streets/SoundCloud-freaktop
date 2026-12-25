@@ -105,6 +105,7 @@ const LyricsCard = memo(function LyricsCard() {
   const highlight = useSlice('settings.core', (s) => s?.lyrics_highlight ?? 'word');
   const vis = useSlice('settings.core', (s) => s?.lyrics_visualizer ?? false);
   const comments = useSlice('settings.core', (s) => s?.floating_comments ?? true);
+  const [autoSync, setAutoSync] = useState(() => localStorage.getItem('autoLocalSync') === '1');
 
   return (
     <SettingsCard title={t('stLyricsTitle')} icon={<AudioLinesIcon size={17} />}>
@@ -135,6 +136,18 @@ const LyricsCard = memo(function LyricsCard() {
           label={t('stFloatingComments')}
           onChange={(next) =>
             void rpc('settings.patch', { floating_comments: next }).catch(() => {})
+          }
+        />
+      </SettingsRow>
+      <SettingsRow title="Auto local sync" desc="Syncs plain lyrics when you open them, unless the PC is busy">
+        <Switch
+          checked={autoSync}
+          label="Auto local sync"
+          onChange={(next) =>
+            {
+              localStorage.setItem('autoLocalSync', next ? '1' : '0');
+              setAutoSync(next);
+            }
           }
         />
       </SettingsRow>

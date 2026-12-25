@@ -43,7 +43,7 @@ export const LyricsBackdrop = memo(function LyricsBackdrop({
           alt=""
           draggable={false}
           className="ly-backdrop__wall"
-          style={{ filter: blur > 0 ? `blur(${blur}px) saturate(1.12)` : undefined }}
+          style={{ filter: blur > 0 ? 'saturate(1.12)' : undefined }}
           fallback={fallbackLayer}
         />
       ) : artwork500 && blur > 0 ? (
@@ -54,7 +54,7 @@ export const LyricsBackdrop = memo(function LyricsBackdrop({
           decoding="async"
           draggable={false}
           className="ly-backdrop__art"
-          style={{ filter: `blur(${blur}px) saturate(1.2)` }}
+          style={{ filter: 'saturate(1.2)' }}
           fallback={fallbackLayer}
         />
       ) : (

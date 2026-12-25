@@ -131,6 +131,7 @@ export const LyricsAudioCard = memo(function LyricsAudioCard({
           max={RATE_MAX}
           step={RATE_STEP}
           snapPoints={RATE_SNAPS}
+          snapRadius={0.04}
           ariaLabel={t('lyPlaybackSpeed')}
           title={t('lyPlaybackSpeedReset')}
           formatTip={null}
