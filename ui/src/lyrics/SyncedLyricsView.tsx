@@ -11,8 +11,8 @@ import './LyricsFlow.css';
 
 export { PlainLyricsView } from './SyncedLyricsLine';
 
-const SOFT_LEAD = 0.6;
-const SOFT_TAIL = 1.4;
+const SOFT_LEAD = 2;
+const SOFT_TAIL = 7;
 const FRAME_BUDGET_MS = 33;
 
 function isOffScreen(): boolean {
@@ -41,7 +41,6 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
   const wordRef = useRef<number | null>(null);
   const progressRef = useRef(0);
   const manualScrollRef = useRef(false);
-  const lastScrollTsRef = useRef(0);
   const lineElsRef = useRef<HTMLElement[]>([]);
   const charElsRef = useRef<HTMLElement[][]>([]);
   const pauseBarsRef = useRef<Array<HTMLElement | null>>([]);
@@ -169,6 +168,8 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
         const prev = activeRef.current;
         activeRef.current = idx;
         progressRef.current = 0;
+        const activeEl = lineEls[idx];
+        const topBefore = activeEl?.getBoundingClientRect().top ?? 0;
         for (let i = 0; i < lineEls.length; i += 1) {
           let state: string;
           if (i === idx) state = 'active';
@@ -184,13 +185,20 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
           if (el) {
             const anchor = variant === 'compact' ? 0.36 : 0.5;
             const top = el.offsetTop - container.clientHeight * anchor + el.clientHeight / 2;
-            const now = performance.now();
-            const behavior =
-              now - lastScrollTsRef.current < 220 || prev === -1 || Math.abs(idx - prev) > 2
-                ? 'auto'
-                : 'smooth';
-            container.scrollTo({ top: Math.max(0, top), behavior });
-            lastScrollTsRef.current = now;
+            container.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+            const moved = topBefore - el.getBoundingClientRect().top;
+            // every line travels to its new place, the lower the later and heavier
+            if (!gates.light && !gates.reduced && prev !== -1 && Math.abs(idx - prev) <= 2) {
+              lineEls.forEach((row, i) => {
+                const rank = Math.min(8, Math.max(0, i - idx + 1));
+                row.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], {
+                  duration: 520 + rank * 60,
+                  delay: rank * 65,
+                  easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)',
+                  fill: 'backwards',
+                });
+              });
+            }
           }
         }
       }
@@ -244,7 +252,7 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
       container.removeEventListener('touchstart', markManual);
       container.removeEventListener('pointerdown', markManual);
     };
-  }, [urn, lines, perChar, variant]);
+  }, [urn, lines, perChar, variant, gates.light, gates.reduced]);
 
   const fadeCls = variant === 'compact' ? 'ly-fade ly-fade--compact' : 'ly-fade ly-fade--panel';
   const cls = variant === 'compact' ? 'ly-sync ly-sync--compact' : 'ly-sync ly-sync--panel';

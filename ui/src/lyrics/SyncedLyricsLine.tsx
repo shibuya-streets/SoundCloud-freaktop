@@ -48,7 +48,7 @@ export const SyncedLineRow = memo(function SyncedLineRow({
       <span className="lyric-fill">{draw(main)}</span>
       {back && (
         <span className="lyric-back">
-          <span className="lyric-fill">{draw(back)}</span>
+          <span className="lyric-fill">{back}</span>
         </span>
       )}
     </button>
