@@ -115,6 +115,7 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
       const el = lineElsRef.current[i];
       if (!el || el.dataset.state === state) return;
       el.dataset.state = state;
+      if (state.startsWith('next')) el.style.removeProperty('--line-t');
       const line = linesRef.current[i];
       const bar = pauseBarsRef.current[i];
       if (state === 'past' || state === 'past-near') {
@@ -132,9 +133,14 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
       const idx = activeRef.current;
       if (idx < 0 || idx >= linesRef.current.length) return;
       const cur = linesRef.current[idx];
-      if (!cur || (!perChar && !cur.pause)) return;
+      if (!cur) return;
       const clock = store.get('player.clock') as PlayerClock | undefined;
       const pos = extrapolatePosition(clock, 0);
+      // share of this line's own time that has passed, drives the backing vocals
+      const end = linesRef.current[idx + 1]?.time ?? cur.time + 4;
+      const share = clamp01((pos - cur.time) / Math.max(0.1, end - cur.time));
+      lineElsRef.current[idx]?.style.setProperty('--line-t', share.toFixed(3));
+      if (!perChar && !cur.pause) return;
       const target = lineProgress(cur.marks, pos);
       const prev = progressRef.current;
       const diff = target - prev;

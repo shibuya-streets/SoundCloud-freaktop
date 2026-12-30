@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useSlice } from '../core';
+import { useVideoOpaque } from '../ui';
 import { PlayerSeek } from '../player/PlayerSeek';
 import { PlayerVolume } from '../player/PlayerTools';
 import { SoundBtn } from '../sound/SoundBtn';
@@ -9,9 +10,11 @@ import { LyricsControls } from './LyricsControls';
 export function LyricsCentered({ coverRaw, children }: { coverRaw: string | null; children: ReactNode }) {
   const track = useSlice('ui.player_track', (v) => v);
   const art = imageProxyUrl(coverRaw, 't500x500');
+  // once the clip is on screen the cover gets out of the way
+  const video = useVideoOpaque() === 'player-background';
   return (
     <div className="ly-center">
-      {art && <SafeImg src={art} alt="" draggable={false} className="ly-center__bg" />}
+      {art && !video && <SafeImg src={art} alt="" draggable={false} className="ly-center__bg" />}
       <div className="ly-center__lyrics">{children}</div>
       {track?.urn && (
         <div className="ly-center__bar">

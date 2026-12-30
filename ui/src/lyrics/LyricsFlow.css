@@ -16,13 +16,20 @@
   opacity: 0;
   font-size: 0.62em;
   transform: translateY(-6px);
-  transition: all 0.45s var(--ease-apple);
+  transition:
+    max-height 0.45s var(--ease-apple),
+    transform 0.45s var(--ease-apple),
+    opacity 0.12s linear;
 }
 .lyric-line[data-state="active"] .lyric-back,
 .lyric-line[data-state="past-near"] .lyric-back {
   max-height: 6em;
   opacity: 0.8;
   transform: none;
+}
+/* hidden until 40% of the line, fully in at 70% */
+.lyric-line[data-state="active"] .lyric-back {
+  opacity: calc(clamp(0, (var(--line-t, 0) - 0.4) / 0.3, 1) * 0.8);
 }
 
 /* scrolling by hand: everything becomes readable */

@@ -87,7 +87,7 @@ const LyricsPanelBody = memo(function LyricsPanelBody({ panel }: { panel: Lyrics
       }}
     >
       <LyricsBackdrop coverRaw={coverRaw} />
-      <VideoSlot host="player-background" active={videoBehind} />
+      <VideoSlot host="player-background" active={videoBehind || (centered && hasVideo)} />
       {visualizerEnabled && <LyricsVisualizer />}
 
       <LyricsHeader
