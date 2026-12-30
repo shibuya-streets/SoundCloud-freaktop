@@ -19,55 +19,38 @@ export const SyncedLineRow = memo(function SyncedLineRow({
         style={{ ['--pause-duration' as string]: `${line.duration ?? 2}s` }}
       >
         <span className="note-gradient-text">{PAUSE_MARKER}</span>
-        <div className="lyric-pause-track">
-          <div className="lyric-pause-bar" />
-        </div>
       </div>
     );
   }
-  if (!perChar) {
-    return (
-      <button
-        type="button"
-        data-ui="lyrics-line"
-        className="lyric-line"
-        onClick={() => onPick(line.time)}
-      >
-        <span className="lyric-fill">{line.text}</span>
-      </button>
-    );
-  }
-  const groups = splitWordGroups(line.text);
+  // (brackets) are backing vocals: drawn small under the line
+  const found = Array.from(line.text.matchAll(/\(([^()]*)\)/g), (m) => m[1]).join(' ');
+  const rest = line.text.replace(/\s*\([^()]*\)/g, '').trim();
+  const main = rest || line.text;
+  const back = rest ? found : '';
   let animatedIndex = 0;
-  return (
-    <button
-      type="button"
-      data-ui="lyrics-line"
-      className="lyric-line"
-      onClick={() => onPick(line.time)}
-    >
-      <span className="lyric-fill">
-        {groups.map((group, gi) => {
-          const first = group[0];
-          if (!first) return null;
-          if (!first.animated) {
-            return <span key={gi}>{group.map((c) => c.ch).join('')}</span>;
-          }
+  const draw = (text: string) =>
+    !perChar
+      ? text
+      : splitWordGroups(text).map((group, gi) => {
+          if (!group[0]?.animated) return <span key={gi}>{group.map((c) => c.ch).join('')}</span>;
           return (
             <span key={gi} className="lyric-word">
-              {group.map((c, ci) => {
-                const idx = animatedIndex;
-                animatedIndex += 1;
-                return (
-                  <span key={ci} className="lyric-char" data-char-index={idx}>
-                    {c.ch}
-                  </span>
-                );
-              })}
+              {group.map((c, ci) => (
+                <span key={ci} className="lyric-char" data-char-index={animatedIndex++}>
+                  {c.ch}
+                </span>
+              ))}
             </span>
           );
-        })}
-      </span>
+        });
+  return (
+    <button type="button" data-ui="lyrics-line" className="lyric-line" onClick={() => onPick(line.time)}>
+      <span className="lyric-fill">{draw(main)}</span>
+      {back && (
+        <span className="lyric-back">
+          <span className="lyric-fill">{draw(back)}</span>
+        </span>
+      )}
     </button>
   );
 });

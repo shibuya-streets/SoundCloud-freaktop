@@ -16,6 +16,8 @@ export const LyricsHeader = memo(function LyricsHeader({
   onSelectTab,
   onTogglePanel,
   onClose,
+  centered,
+  onCentered,
 }: {
   urn: string;
   isLocal: boolean;
@@ -25,6 +27,8 @@ export const LyricsHeader = memo(function LyricsHeader({
   onSelectTab: (tab: LyricsPanelTab) => void;
   onTogglePanel: () => void;
   onClose: () => void;
+  centered: boolean;
+  onCentered: () => void;
 }) {
   const t = useT();
 
@@ -62,6 +66,16 @@ export const LyricsHeader = memo(function LyricsHeader({
 
       <div className="ly-head__cluster">
         <VideoToggle urn={urn} isLocal={isLocal} hasVideo={hasVideo} className="ly-glass-btn" />
+        <button
+          type="button"
+          className="ly-glass-btn"
+          aria-pressed={centered}
+          title="Centered mode"
+          aria-label="Centered mode"
+          onClick={onCentered}
+        >
+          ≡
+        </button>
         <button
           type="button"
           className="ly-glass-btn"

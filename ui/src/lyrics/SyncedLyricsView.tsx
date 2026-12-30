@@ -7,6 +7,7 @@ import { clamp01, lineProgress } from './marks';
 import { SyncedLineRow } from './SyncedLyricsLine';
 import './LyricsFade.css';
 import './SyncedLyricsView.css';
+import './LyricsFlow.css';
 
 export { PlainLyricsView } from './SyncedLyricsLine';
 
@@ -71,8 +72,16 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
     progressRef.current = 0;
     manualScrollRef.current = false;
 
+    let browseTimer = 0;
     const markManual = () => {
       manualScrollRef.current = true;
+      container.classList.add('is-browsing');
+      window.clearTimeout(browseTimer);
+      // back to following the song after a short pause
+      browseTimer = window.setTimeout(() => {
+        container.classList.remove('is-browsing');
+        manualScrollRef.current = false;
+      }, 3500);
     };
     container.addEventListener('wheel', markManual, { passive: true });
     container.addEventListener('touchstart', markManual, { passive: true });
@@ -168,6 +177,7 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
           else if (idx >= 0 && i < idx) state = 'past';
           else state = 'next';
           setLineState(i, state);
+          lineEls[i]?.style.setProperty('--d', String(idx < 0 ? 0 : Math.min(5, Math.abs(i - idx))));
         }
         if (idx >= 0 && idx < lineEls.length && !manualScrollRef.current) {
           const el = lineEls[idx];
@@ -225,6 +235,7 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
     const stopVideo = subscribeVideoOpaque(syncRaf);
 
     return () => {
+      window.clearTimeout(browseTimer);
       if (stopRaf) stopRaf();
       stopVideo();
       stopActive();

@@ -1,8 +1,9 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { rpc, useSlice } from '../core';
 import type { LyricsPanelTab, LyricsPanelView } from '../core/gen/rpc';
 import { usePerfGates, VideoSlot } from '../ui';
 import { LyricsBackdrop } from './LyricsBackdrop';
+import { LyricsCentered } from './LyricsCentered';
 import { LyricsHeader } from './LyricsHeader';
 import { LyricsPane } from './LyricsPane';
 import { LyricsVisualizer } from './LyricsVisualizer';
@@ -50,6 +51,14 @@ const LyricsPanelBody = memo(function LyricsPanelBody({ panel }: { panel: Lyrics
     void rpc('ui.lyrics_toggle_right').catch(() => {});
   }, []);
 
+  const [centered, setCentered] = useState(() => localStorage.getItem('lyricsCentered') === '1');
+  const onCentered = useCallback(() => {
+    setCentered((was) => {
+      localStorage.setItem('lyricsCentered', was ? '0' : '1');
+      return !was;
+    });
+  }, []);
+
   const onClose = useCallback(() => {
     void rpc('ui.set_lyrics_open', { open: false }).catch(() => {});
   }, []);
@@ -90,9 +99,15 @@ const LyricsPanelBody = memo(function LyricsPanelBody({ panel }: { panel: Lyrics
         onSelectTab={onSelectTab}
         onTogglePanel={onTogglePanel}
         onClose={onClose}
+        centered={centered}
+        onCentered={onCentered}
       />
 
-      {panel.right_panel_open ? (
+      {centered ? (
+        <LyricsCentered coverRaw={coverRaw}>
+          <LyricsPane urn={urn} lyricsKey={panel.lyrics_key} isLocal={panel.is_local} />
+        </LyricsCentered>
+      ) : panel.right_panel_open ? (
         <div
           ref={splitLayoutRef}
           className="ly-panel__split"
