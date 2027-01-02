@@ -3,6 +3,7 @@ import { rpc, useSlice } from '../core';
 import { ProfileScope } from '../core/profile';
 import { useT } from '../i18n';
 import { openTrackMenu } from '../menu';
+import { navigate } from '../router';
 import { type SelectionKey, useRowSelect } from '../selection';
 import {
   ArrowDownToLineIcon,
@@ -176,7 +177,17 @@ export const OfflineTrackRow = memo(function OfflineTrackRow({
 
           <div className="off-row__info">
             <p data-ui="track-title" className={titleCls}>
-              {item.title}
+              {urn.startsWith('soundcloud:') ? (
+                <button
+                  type="button"
+                  className="off-row__link"
+                  onClick={() => navigate(`/track/${encodeURIComponent(urn)}`)}
+                >
+                  {item.title}
+                </button>
+              ) : (
+                item.title
+              )}
             </p>
             <OfflineRowSubtitle
               urn={urn}
