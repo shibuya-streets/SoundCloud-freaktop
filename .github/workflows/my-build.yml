@@ -38,6 +38,20 @@ jobs:
             if ($s -notmatch $p) { throw "code to patch not found" }
             Set-Content $f ($s -replace $p, '')
           }
+      - name: fade on pause
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem "$HOME\.cargo\git\checkouts\soundcloud-core-*\*\crates\sc-audio\src\engine\transport.rs"
+          if (-not $files) { throw "audio file not found" }
+          $p1 = 'player\.pause\(\);(?=\s*player\.seek\.hold)'
+          $r1 = 'let full = core.main_volume(); if !player.is_paused() { for step in (0..12).rev() { player.set_volume(full * step as f32 / 12.0); std::thread::sleep(Duration::from_millis(18)); } } player.pause(); player.set_volume(full);'
+          $p2 = 'player\.seek\.release\(\);\s*player\.play\(\);'
+          $r2 = 'player.seek.release(); let full = core.main_volume(); let resume = player.is_paused(); if resume { player.set_volume(0.0); } player.play(); if resume { for step in 1..=12 { player.set_volume(full * step as f32 / 12.0); std::thread::sleep(Duration::from_millis(18)); } }'
+          foreach ($f in $files) {
+            $s = Get-Content $f -Raw
+            if ($s -notmatch $p1 -or $s -notmatch $p2) { throw "code to patch not found" }
+            Set-Content $f (($s -replace $p1, $r1) -replace $p2, $r2)
+          }
       - name: app
         run: cargo build --release -p scd-shell-native --bin soundcloud-desktop
       - name: model and runtime
